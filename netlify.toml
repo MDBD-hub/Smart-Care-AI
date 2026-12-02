@@ -1,0 +1,39 @@
+# SmartCare AI — Netlify Production Deployment Configuration
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["src/server/**", "src/utils/**"]
+
+# 1. Server-Side API Routes -> Netlify Serverless Functions
+# Keeps GEMINI_API_KEY strictly on the server (never exposed to browser bundles)
+[[redirects]]
+  from = "/api/ai/chat"
+  to = "/.netlify/functions/ai-chat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/assistant"
+  to = "/.netlify/functions/ai-assistant"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/appointments/validate"
+  to = "/.netlify/functions/appointments-validate"
+  status = 200
+  force = true
+
+# 2. Single-Page Application (SPA) Routing Fallback
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

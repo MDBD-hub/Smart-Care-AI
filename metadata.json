@@ -1,0 +1,6 @@
+{
+  "name": "SmartCare AI – AI-Powered Smart Healthcare Assistant",
+  "description": "An integrated healthcare management platform connecting patients, doctors, and administrators with AI health assistance, doctor appointments, medical report analysis, medicine reminders, and nearby hospital discovery.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

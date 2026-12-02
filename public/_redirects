@@ -1,0 +1,4 @@
+/api/ai/chat  /.netlify/functions/ai-chat  200!
+/api/ai/assistant  /.netlify/functions/ai-assistant  200!
+/api/appointments/validate  /.netlify/functions/appointments-validate  200!
+/*  /index.html  200

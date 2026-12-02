@@ -1,0 +1,336 @@
+{
+  "entities": {
+    "Country": {
+      "title": "Country",
+      "description": "Supported country configuration with currency, timezone, and emergency phone numbers.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "enum": ["United States", "Canada", "Bangladesh"] },
+        "nameBn": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isoCode": { "type": "string", "enum": ["US", "CA", "BD"] },
+        "currency": { "type": "string", "enum": ["USD", "CAD", "BDT"] },
+        "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "timezone": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "phonePrefix": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "emergencyNumber": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "defaultLat": { "type": "number" },
+        "defaultLng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "isoCode", "currency", "currencySymbol", "timezone", "phonePrefix", "emergencyNumber", "createdAt", "updatedAt"]
+    },
+    "Division": {
+      "title": "Division",
+      "description": "Division, state, or province within a country (including all 8 divisions of Bangladesh).",
+      "type": "object",
+      "properties": {
+        "country": { "type": "string", "enum": ["United States", "Canada", "Bangladesh"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "nameBn": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["country", "name", "createdAt", "updatedAt"]
+    },
+    "District": {
+      "title": "District",
+      "description": "District or metropolitan county within a division.",
+      "type": "object",
+      "properties": {
+        "country": { "type": "string", "enum": ["United States", "Canada", "Bangladesh"] },
+        "division": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "nameBn": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["country", "division", "name", "createdAt", "updatedAt"]
+    },
+    "Location": {
+      "title": "Location",
+      "description": "City, neighborhood, or area within a district (e.g., Dhanmondi, Gulshan, Agrabad, Zindabazar).",
+      "type": "object",
+      "properties": {
+        "country": { "type": "string", "enum": ["United States", "Canada", "Bangladesh"] },
+        "division": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "area": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "areaBn": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "postalCode": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["country", "division", "district", "area", "createdAt", "updatedAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Core user account and role metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["patient", "doctor", "admin"] },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "division": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "area": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "postalCode": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "consentAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "consentAccepted", "createdAt", "updatedAt"]
+    },
+    "PatientProfile": {
+      "title": "PatientProfile",
+      "description": "Patient demographic and clinical summary profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dateOfBirth": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "bloodGroup": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "allergies": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "emergencyContact": { "type": "string", "minLength": 0, "maxLength": 150 },
+        "chronicConditions": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "division": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "area": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "postalCode": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "dateOfBirth", "bloodGroup", "createdAt", "updatedAt"]
+    },
+    "DoctorProfile": {
+      "title": "DoctorProfile",
+      "description": "Doctor credentials, specialization, BMDC registration, fee, availability, country/division/district/area, and verification status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "specialization": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "qualifications": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "experienceYears": { "type": "number" },
+        "hospital": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "division": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "area": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "postalCode": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "bmdcNumber": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "availableDays": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "contactPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "currency": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "consultationFee": { "type": "number" },
+        "availabilitySlots": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "photoUrl": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "specialization", "qualifications", "experienceYears", "hospital", "location", "consultationFee", "availabilitySlots", "photoUrl", "verified", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Scheduled medical consultation between a patient and a doctor.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "patientPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "doctorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doctorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "specialization": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "hospital": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "division": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "area": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "currency": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "timezone": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "appointmentDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "timeSlot": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Completed", "Cancelled"] },
+        "consultationFee": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "patientName", "doctorId", "doctorName", "specialization", "hospital", "appointmentDate", "timeSlot", "reason", "status", "consultationFee", "createdAt", "updatedAt"]
+    },
+    "MedicalReport": {
+      "title": "MedicalReport",
+      "description": "Patient uploaded medical document metadata and AI plain-language summary.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": { "type": "string", "enum": ["Blood Test", "Imaging & Radiology", "Cardiology", "Prescription Record", "Discharge Summary", "General Lab"] },
+        "reportDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fileType": { "type": "string", "enum": ["application/pdf", "image/jpeg", "image/png"] },
+        "fileSize": { "type": "number" },
+        "fileDataUrl": { "type": "string", "minLength": 0, "maxLength": 850000 },
+        "authorizedDoctorIds": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "aiSummary": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "title", "category", "reportDate", "fileName", "fileType", "fileSize", "createdAt", "updatedAt"]
+    },
+    "MedicineReminder": {
+      "title": "MedicineReminder",
+      "description": "Patient medication reminder schedule and adherence tracking.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "medicineName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dosage": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "frequency": { "type": "string", "enum": ["Once daily", "Twice daily", "Three times daily", "Every 8 hours", "Weekly", "As needed"] },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "endDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "reminderTime": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "prescribedBy": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "takenCount": { "type": "number" },
+        "lastTakenAt": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "medicineName", "dosage", "frequency", "startDate", "endDate", "reminderTime", "takenCount", "active", "createdAt", "updatedAt"]
+    },
+    "Hospital": {
+      "title": "Hospital",
+      "description": "Verified healthcare facility directory entry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "address": { "type": "string", "minLength": 4, "maxLength": 250 },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "emergencyAvailable": { "type": "boolean" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "specialties": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "division": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "area": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "postalCode": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "logoUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "address", "phone", "emergencyAvailable", "lat", "lng", "specialties", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification alert for appointments, reminders, or verifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "read", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "AI healthcare chatbot conversation message log for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "language": { "type": "string", "enum": ["en", "bn"] },
+        "userMessage": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "assistantResponse": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "isEmergencyAlert": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "language", "userMessage", "assistantResponse", "isEmergencyAlert", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable security and administrative audit log.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "action", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/countries/{countryId}": {
+      "schema": { "$ref": "#/entities/Country" },
+      "description": "Supported countries metadata (United States, Canada, Bangladesh)."
+    },
+    "/divisions/{divisionId}": {
+      "schema": { "$ref": "#/entities/Division" },
+      "description": "Divisions, states, and provinces including all 8 Bangladesh divisions."
+    },
+    "/districts/{districtId}": {
+      "schema": { "$ref": "#/entities/District" },
+      "description": "Districts and metropolitan counties within divisions."
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/Location" },
+      "description": "Cities, areas, and postal codes within districts."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User accounts with strict PII isolation."
+    },
+    "/patientProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PatientProfile" },
+      "description": "Patient demographic and medical summary records."
+    },
+    "/doctorProfiles/{doctorId}": {
+      "schema": { "$ref": "#/entities/DoctorProfile" },
+      "description": "Doctor directory profiles and verification states."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Patient-doctor consultations and status tracking."
+    },
+    "/medicalReports/{reportId}": {
+      "schema": { "$ref": "#/entities/MedicalReport" },
+      "description": "Private medical reports accessible only to the patient or authorized clinician."
+    },
+    "/medicineReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/MedicineReminder" },
+      "description": "Patient medication schedules and adherence tracking."
+    },
+    "/hospitals/{hospitalId}": {
+      "schema": { "$ref": "#/entities/Hospital" },
+      "description": "Curated hospital directory managed by administrators."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private user notifications."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private AI healthcare chatbot history."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Administrative audit trail."
+    }
+  }
+}
