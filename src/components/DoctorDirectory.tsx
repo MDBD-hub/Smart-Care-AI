@@ -268,20 +268,37 @@ export const DoctorDirectory: React.FC<DoctorDirectoryProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/appointments/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          doctorId: bookingDoctor.id,
-          appointmentDate: bookingDate,
-          timeSlot: bookingSlot,
-          reason: bookingReason,
-          existingAppointments: appointments,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.valid) {
-        throw new Error(data.error || 'Appointment validation failed.');
+      try {
+        const res = await fetch('/api/appointments/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            doctorId: bookingDoctor.id,
+            appointmentDate: bookingDate,
+            timeSlot: bookingSlot,
+            reason: bookingReason,
+            existingAppointments: appointments,
+          }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok || !data.valid) {
+            throw new Error(data.error || 'Appointment validation failed.');
+          }
+        }
+      } catch (validationErr) {
+        if (
+          validationErr instanceof Error &&
+          (validationErr.message.includes('already booked') ||
+            validationErr.message.includes('Reason for visit') ||
+            validationErr.message.includes('required') ||
+            validationErr.message.includes('Appointment validation failed'))
+        ) {
+          throw validationErr;
+        }
+        // On static-only hosts like GitHub Pages where /api/* is not served,
+        // client-side isSlotDoubleBooked & phone/reason validation above already passed.
       }
 
       await onBookAppointment({

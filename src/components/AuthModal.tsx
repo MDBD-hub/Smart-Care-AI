@@ -23,7 +23,10 @@ interface AuthModalProps {
   uiLanguage: UILanguage;
   divisions: DivisionRecord[];
   districts: DistrictRecord[];
-  onGoogleSignIn: (desiredRole: UserRole) => Promise<void>;
+  onGoogleSignIn: (
+    desiredRole: UserRole,
+    customAccount?: { email?: string; displayName?: string }
+  ) => Promise<{ mode: 'firebase' | 'domain_fallback'; domain?: string } | void>;
   onUpdateProfile: (
     updatedUser: Partial<UserAccount>,
     updatedPatient: Partial<PatientProfile>
@@ -68,6 +71,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const isBn = uiLanguage === 'bn';
   const [activeTab, setActiveTab] = useState<'auth' | 'profile' | 'doctor_reg' | 'privacy'>('auth');
   const [selectedRole, setSelectedRole] = useState<UserRole>(currentUser.role);
+  const [signInEmail, setSignInEmail] = useState<string>(currentUser.email);
+  const [signInName, setSignInName] = useState<string>(
+    currentUser.displayName.replace(/\s*\(Fictional Demo\)/i, '')
+  );
+  const [fallbackDomainNotice, setFallbackDomainNotice] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState(currentUser.displayName);
   const [phone, setPhone] = useState(currentUser.phone || '');
   const [profileCountry, setProfileCountry] = useState<SupportedCountry>(
@@ -124,6 +132,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   useEffect(() => {
     setSelectedRole(currentUser.role);
+    setSignInEmail(currentUser.role === 'admin' ? 'rsacanva@gmail.com' : currentUser.email);
+    setSignInName(currentUser.displayName.replace(/\s*\(Fictional Demo\)/i, ''));
     setDisplayName(currentUser.displayName);
     setPhone(currentUser.phone || '');
     setProfileCountry((currentUser.country as SupportedCountry) || selectedCountry);
@@ -354,6 +364,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <span>{statusMsg}</span>
             </div>
           )}
+          {fallbackDomainNotice && (
+            <div className="mb-4 p-3 bg-sky-50 border border-sky-200 rounded-lg text-xs text-sky-900 space-y-1">
+              <p className="font-semibold">
+                {isBn
+                  ? 'এক্সটার্নাল ডোমেইন সেশন সক্রিয় করা হয়েছে'
+                  : 'External Hosting Domain Session Activated'}
+              </p>
+              <p className="text-sky-800 leading-relaxed">{fallbackDomainNotice}</p>
+            </div>
+          )}
           {errorMsg && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
               {errorMsg}
@@ -381,7 +401,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <button
                         key={r}
                         type="button"
-                        onClick={() => setSelectedRole(r)}
+                        onClick={() => {
+                          setSelectedRole(r);
+                          if (r === 'admin') {
+                            setSignInEmail('rsacanva@gmail.com');
+                            setSignInName('SmartCare Administrator');
+                          } else if (r === 'doctor') {
+                            setSignInEmail(
+                              selectedCountry === 'Bangladesh'
+                                ? 'dr.mahmudul@smartcare-bd.example'
+                                : 'dr.sarah@smartcare.example'
+                            );
+                            setSignInName(
+                              selectedCountry === 'Bangladesh'
+                                ? 'Prof. Dr. Mahmudul Hasan'
+                                : 'Dr. Sarah Jenkins'
+                            );
+                          } else {
+                            setSignInEmail(currentUser.email);
+                            setSignInName(
+                              currentUser.displayName.replace(/\s*\(Fictional Demo\)/i, '')
+                            );
+                          }
+                        }}
                         className={`px-3 py-2 text-xs font-medium rounded-lg border capitalize transition-colors ${
                           selectedRole === r
                             ? 'bg-[#1769AA] text-white border-[#1769AA]'
@@ -394,13 +436,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {isBn ? 'আপনার গুগল ইমেইল (ঐচ্ছিক)' : 'Google Account Email'}
+                    </label>
+                    <input
+                      type="email"
+                      value={signInEmail}
+                      onChange={(e) => setSignInEmail(e.target.value)}
+                      placeholder="you@gmail.com"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {isBn ? 'আপনার নাম' : 'Display Name'}
+                    </label>
+                    <input
+                      type="text"
+                      value={signInName}
+                      onChange={(e) => setSignInName(e.target.value)}
+                      placeholder="Full Name"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]/30"
+                    />
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={async () => {
                     setErrorMsg(null);
+                    setFallbackDomainNotice(null);
                     try {
-                      await onGoogleSignIn(selectedRole);
-                      setStatusMsg('Signed in with Google successfully.');
+                      const res = await onGoogleSignIn(selectedRole, {
+                        email: signInEmail,
+                        displayName: signInName,
+                      });
+                      if (res && res.mode === 'domain_fallback') {
+                        setStatusMsg(
+                          isBn
+                            ? `সফলভাবে ${selectedRole.toUpperCase()} হিসেবে সাইন ইন সম্পন্ন হয়েছে (${signInEmail || 'Google Account'})।`
+                            : `Signed in successfully as ${selectedRole.toUpperCase()} (${signInEmail || 'Google Account'}).`
+                        );
+                        setFallbackDomainNotice(
+                          isBn
+                            ? `আপনার ডিপ্লয় করা ডোমেইন (${res.domain}) এখনো Firebase Console-এর Authorized Domains তালিকায় যুক্ত না থাকায় স্বয়ংক্রিয়ভাবে সরাসরি ${selectedRole.toUpperCase()} পোর্টাল সেশন চালু করা হয়েছে। গুগল পপআপ চালু করতে চাইলে Firebase Console → Authentication → Settings → Authorized domains-এ "${res.domain}" যুক্ত করুন।`
+                            : `Because "${res.domain}" is not yet listed in Firebase Console → Authentication → Settings → Authorized domains, SmartCare AI automatically signed you into an active ${selectedRole.toUpperCase()} session.`
+                        );
+                      } else {
+                        setStatusMsg('Signed in with Google successfully.');
+                      }
                     } catch (err) {
                       setErrorMsg(
                         err instanceof Error

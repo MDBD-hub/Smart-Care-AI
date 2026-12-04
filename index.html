@@ -16,6 +16,37 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script data-gh-pages-root-fallback>
+      (function () {
+        function loadPrebuiltBundle() {
+          if (document.getElementById('smartcare-prebuilt-js')) return;
+          var link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = './assets/smartcare-app.css';
+          document.head.appendChild(link);
+          var script = document.createElement('script');
+          script.id = 'smartcare-prebuilt-js';
+          script.type = 'module';
+          script.src = './assets/smartcare-app.js';
+          document.body.appendChild(script);
+        }
+        var isViteDev = !!document.querySelector('script[src*="@vite/client"]');
+        if (!isViteDev && window.location.hostname.indexOf('github.io') !== -1) {
+          loadPrebuiltBundle();
+        } else if (!isViteDev) {
+          window.addEventListener(
+            'error',
+            function (e) {
+              var t = e && e.target;
+              if (t && t.tagName === 'SCRIPT' && t.src && t.src.indexOf('main.tsx') !== -1) {
+                loadPrebuiltBundle();
+              }
+            },
+            true
+          );
+        }
+      })();
+    </script>
   </body>
 </html>
 

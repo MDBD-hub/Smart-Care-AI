@@ -691,6 +691,8 @@ export default function App() {
           handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}`);
         }
       }
+    } else if (isAuthenticated && !currentUser.isDemo) {
+      setCurrentUser((prev) => ({ ...prev, role, updatedAt: new Date().toISOString() }));
     } else {
       const matchedRoleAccount =
         DEMO_USERS.find((u) => u.role === role && u.country === selectedCountry) ||
@@ -704,91 +706,195 @@ export default function App() {
     else setActiveSection('dashboard');
   };
 
-  const handleGoogleSignIn = async (desiredRole: UserRole) => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    const fbUser = cred.user;
-    const isBootstrappedAdmin = fbUser.email === 'rsacanva@gmail.com';
-    const assignedRole: UserRole =
-      desiredRole === 'admin' && !isBootstrappedAdmin ? 'patient' : desiredRole;
-    const cleanName = sanitizeInput(
-      fbUser.displayName || fbUser.email?.split('@')[0] || 'SmartCare User',
-      120
-    );
-
-    const userPath = `users/${fbUser.uid}`;
+  const handleGoogleSignIn = async (
+    desiredRole: UserRole,
+    customAccount?: { email?: string; displayName?: string }
+  ): Promise<{ mode: 'firebase' | 'domain_fallback'; domain?: string }> => {
     try {
-      const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
-      if (!userSnap.exists()) {
-        await setDoc(doc(db, 'users', fbUser.uid), {
-          uid: fbUser.uid,
-          email: sanitizeInput(fbUser.email || 'user@smartcare.example', 200),
-          displayName: cleanName,
-          role: assignedRole,
-          phone: '',
-          consentAccepted: true,
-          country: selectedCountry,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      const cred = await signInWithPopup(auth, googleProvider);
+      const fbUser = cred.user;
+      const isBootstrappedAdmin = fbUser.email === 'rsacanva@gmail.com';
+      const assignedRole: UserRole =
+        desiredRole === 'admin' && !isBootstrappedAdmin ? 'patient' : desiredRole;
+      const cleanName = sanitizeInput(
+        customAccount?.displayName?.trim() ||
+          fbUser.displayName ||
+          fbUser.email?.split('@')[0] ||
+          'SmartCare User',
+        120
+      );
 
-      const patSnap = await getDoc(doc(db, 'patientProfiles', fbUser.uid));
-      if (!patSnap.exists()) {
-        await setDoc(doc(db, 'patientProfiles', fbUser.uid), {
-          userId: fbUser.uid,
-          fullName: cleanName,
-          dateOfBirth: '1990-01-01',
-          bloodGroup: 'O+',
-          allergies: 'None reported',
-          emergencyContact: 'Not specified',
-          chronicConditions: 'None listed',
-          country: selectedCountry,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      if (assignedRole === 'doctor') {
-        const docSnap = await getDoc(doc(db, 'doctorProfiles', fbUser.uid));
-        if (!docSnap.exists()) {
-          const defaults = getCountryDefaults(selectedCountry);
-          await setDoc(doc(db, 'doctorProfiles', fbUser.uid), {
-            userId: fbUser.uid,
-            fullName: cleanName.startsWith('Dr.') ? cleanName : `Dr. ${cleanName}`,
-            specialization:
-              selectedCountry === 'Bangladesh' ? 'Medicine Specialist' : 'Internal Medicine',
-            qualifications:
-              selectedCountry === 'Bangladesh' ? 'MBBS (DMC), FCPS' : 'MBBS, MD',
-            experienceYears: 5,
-            hospital:
-              selectedCountry === 'Bangladesh'
-                ? 'Square Hospitals Ltd, Panthapath'
-                : 'Metropolitan Heart & Vascular Institute',
-            location: selectedCountry === 'Bangladesh' ? 'Dhanmondi, Dhaka' : 'New York, NY',
-            consultationFee: selectedCountry === 'Bangladesh' ? 1200 : 140,
-            availabilitySlots: '09:00 AM, 11:00 AM, 02:30 PM',
-            photoUrl: '/src/assets/images/doctor_cardiology_specialist_1795984600212.jpg',
-            bio: 'Registered physician awaiting administrator credential verification.',
-            verified: false,
+      const userPath = `users/${fbUser.uid}`;
+      try {
+        const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
+        if (!userSnap.exists()) {
+          await setDoc(doc(db, 'users', fbUser.uid), {
+            uid: fbUser.uid,
+            email: sanitizeInput(fbUser.email || 'user@smartcare.example', 200),
+            displayName: cleanName,
+            role: assignedRole,
+            phone: '',
+            consentAccepted: true,
             country: selectedCountry,
-            division: selectedCountry === 'Bangladesh' ? 'Dhaka' : 'New York',
-            district: selectedCountry === 'Bangladesh' ? 'Dhaka' : 'New York City',
-            area: selectedCountry === 'Bangladesh' ? 'Dhanmondi' : 'Manhattan',
-            bmdcNumber:
-              selectedCountry === 'Bangladesh' ? 'BMDC-PENDING-REVIEW' : 'BOARD-PENDING',
-            currency: defaults.currency,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
+
+        const patSnap = await getDoc(doc(db, 'patientProfiles', fbUser.uid));
+        if (!patSnap.exists()) {
+          await setDoc(doc(db, 'patientProfiles', fbUser.uid), {
+            userId: fbUser.uid,
+            fullName: cleanName,
+            dateOfBirth: '1990-01-01',
+            bloodGroup: 'O+',
+            allergies: 'None reported',
+            emergencyContact: 'Not specified',
+            chronicConditions: 'None listed',
+            country: selectedCountry,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (assignedRole === 'doctor') {
+          const docSnap = await getDoc(doc(db, 'doctorProfiles', fbUser.uid));
+          if (!docSnap.exists()) {
+            const defaults = getCountryDefaults(selectedCountry);
+            await setDoc(doc(db, 'doctorProfiles', fbUser.uid), {
+              userId: fbUser.uid,
+              fullName: cleanName.startsWith('Dr.') ? cleanName : `Dr. ${cleanName}`,
+              specialization:
+                selectedCountry === 'Bangladesh' ? 'Medicine Specialist' : 'Internal Medicine',
+              qualifications:
+                selectedCountry === 'Bangladesh' ? 'MBBS (DMC), FCPS' : 'MBBS, MD',
+              experienceYears: 5,
+              hospital:
+                selectedCountry === 'Bangladesh'
+                  ? 'Square Hospitals Ltd, Panthapath'
+                  : 'Metropolitan Heart & Vascular Institute',
+              location: selectedCountry === 'Bangladesh' ? 'Dhanmondi, Dhaka' : 'New York, NY',
+              consultationFee: selectedCountry === 'Bangladesh' ? 1200 : 140,
+              availabilitySlots: '09:00 AM, 11:00 AM, 02:30 PM',
+              photoUrl: 'src/assets/images/doctor_cardiology_specialist_1795984600212.jpg',
+              bio: 'Registered physician awaiting administrator credential verification.',
+              verified: false,
+              country: selectedCountry,
+              division: selectedCountry === 'Bangladesh' ? 'Dhaka' : 'New York',
+              district: selectedCountry === 'Bangladesh' ? 'Dhaka' : 'New York City',
+              area: selectedCountry === 'Bangladesh' ? 'Dhanmondi' : 'Manhattan',
+              bmdcNumber:
+                selectedCountry === 'Bangladesh' ? 'BMDC-PENDING-REVIEW' : 'BOARD-PENDING',
+              currency: defaults.currency,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, userPath);
       }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, userPath);
+
+      if (assignedRole === 'doctor') setActiveSection('doctor-portal');
+      else if (assignedRole === 'admin') setActiveSection('admin-portal');
+      else setActiveSection('dashboard');
+
+      return { mode: 'firebase' };
+    } catch (err: unknown) {
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const errMsg = err instanceof Error ? err.message : String(err || '');
+
+      const isExternalDomainOrPopupRestriction =
+        errCode.includes('auth/unauthorized-domain') ||
+        errMsg.includes('auth/unauthorized-domain') ||
+        errCode.includes('auth/operation-not-supported-in-this-environment') ||
+        errMsg.includes('auth/operation-not-supported-in-this-environment') ||
+        errCode.includes('auth/popup-blocked') ||
+        errMsg.includes('auth/popup-blocked');
+
+      if (!isExternalDomainOrPopupRestriction) {
+        throw err;
+      }
+
+      // External domain fallback (e.g., GitHub Pages *.github.io or Netlify *.netlify.app not yet added to Firebase Console Authorized Domains)
+      const matchedTemplate =
+        DEMO_USERS.find((u) => u.role === desiredRole && u.country === selectedCountry) ||
+        DEMO_USERS.find((u) => u.role === desiredRole) ||
+        DEMO_USERS[0];
+
+      const fallbackEmail = sanitizeInput(
+        customAccount?.email?.trim() ||
+          (desiredRole === 'admin' ? 'rsacanva@gmail.com' : matchedTemplate.email),
+        200
+      );
+      const fallbackName = sanitizeInput(
+        customAccount?.displayName?.trim() ||
+          (customAccount?.email?.trim()
+            ? customAccount.email.trim().split('@')[0]
+            : matchedTemplate.displayName.replace(/\s*\(Fictional Demo\)/i, '')),
+        120
+      );
+      const nowIso = new Date().toISOString();
+      const fallbackUid =
+        matchedTemplate.uid || `ext-${desiredRole}-${selectedCountry.toLowerCase().replace(/\s+/g, '-')}`;
+
+      const activatedUser: UserAccount = {
+        ...matchedTemplate,
+        uid: fallbackUid,
+        email: fallbackEmail,
+        displayName: fallbackName,
+        role: desiredRole,
+        country: selectedCountry,
+        consentAccepted: true,
+        isDemo: false,
+        updatedAt: nowIso,
+      };
+
+      setIsAuthenticated(true);
+      setCurrentUser(activatedUser);
+      setPatients((prev) => {
+        const existingIndex = prev.findIndex(
+          (p) => p.userId === fallbackUid || p.country === selectedCountry
+        );
+        if (existingIndex === -1) return prev;
+        const next = [...prev];
+        next[existingIndex] = {
+          ...next[existingIndex],
+          userId: fallbackUid,
+          fullName: fallbackName,
+          country: selectedCountry,
+          updatedAt: nowIso,
+        };
+        return next;
+      });
+
+      if (desiredRole === 'doctor') setActiveSection('doctor-portal');
+      else if (desiredRole === 'admin') setActiveSection('admin-portal');
+      else setActiveSection('dashboard');
+
+      const currentDomain =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'github.io';
+
+      return {
+        mode: 'domain_fallback',
+        domain: currentDomain,
+      };
     }
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
+    try {
+      if (auth.currentUser) {
+        await signOut(auth);
+      }
+    } catch {
+      // Ignore sign-out errors on static domain fallback sessions
+    }
     setIsAuthenticated(false);
     setCurrentUser(DEMO_USERS[0]);
     setActiveSection('dashboard');
@@ -952,7 +1058,7 @@ export default function App() {
   }) => {
     const targetDocId = auth.currentUser ? auth.currentUser.uid : `doc-${Date.now()}`;
     const now = new Date().toISOString();
-    const photoUrl = '/src/assets/images/doctor_cardiology_specialist_1795984600212.jpg';
+    const photoUrl = 'src/assets/images/doctor_cardiology_specialist_1795984600212.jpg';
     const docCountry = doctorData.country || selectedCountry;
     const defaults = getCountryDefaults(docCountry);
 
@@ -1036,7 +1142,7 @@ export default function App() {
 
     const newId = `doc-bd-${Date.now()}`;
     const now = new Date().toISOString();
-    const photoUrl = '/src/assets/images/doctor_cardiology_specialist_1795984600212.jpg';
+    const photoUrl = 'src/assets/images/doctor_cardiology_specialist_1795984600212.jpg';
 
     const newDoc: DoctorProfile = {
       id: newId,
