@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection,
@@ -77,6 +77,48 @@ import { HospitalFinder } from './components/HospitalFinder';
 import { DoctorDashboard } from './components/DoctorDashboard';
 import { AdminDashboard } from './components/AdminDashboard';
 
+const PERSISTED_USER_STORAGE_KEY = 'smartcare_active_user_v1';
+
+function formatNameFromEmail(email: string): string {
+  const localPart = (email.split('@')[0] || 'SmartCare User')
+    .replace(/[._-]+/g, ' ')
+    .replace(/\d+/g, ' ')
+    .trim();
+  if (!localPart) return 'SmartCare User';
+  return localPart
+    .split(/\s+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function loadPersistedUserSession(): UserAccount | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserAccount;
+    if (parsed && parsed.uid && parsed.email && !parsed.isDemo) {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed localStorage
+  }
+  return null;
+}
+
+function savePersistedUserSession(user: UserAccount | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!user || user.isDemo) {
+      window.localStorage.removeItem(PERSISTED_USER_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PERSISTED_USER_STORAGE_KEY, JSON.stringify(user));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function mapFirestoreDoc<T extends { id: string; createdAt?: string; updatedAt?: string }>(
   docId: string,
   rawData: Record<string, any>
@@ -95,16 +137,21 @@ function mapFirestoreDoc<T extends { id: string; createdAt?: string; updatedAt?:
 }
 
 export default function App() {
+  const persistedSession = loadPersistedUserSession();
   const [activeSection, setActiveSection] = useState<AppSection>('dashboard');
   const [authReady, setAuthReady] = useState<boolean>(false);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(Boolean(persistedSession));
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [quickDoctorQuery, setQuickDoctorQuery] = useState<string>('');
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
   const [rbacFeedback, setRbacFeedback] = useState<string | null>(null);
+  const pendingDesiredRoleRef = useRef<UserRole | null>(null);
+  const pendingCustomNameRef = useRef<string | null>(null);
 
   // Global Country & Language State (Bangladesh, United States, Canada + English / বাংলা)
-  const [selectedCountry, setSelectedCountry] = useState<SupportedCountry>('Bangladesh');
+  const [selectedCountry, setSelectedCountry] = useState<SupportedCountry>(
+    (persistedSession?.country as SupportedCountry) || 'Bangladesh'
+  );
   const [uiLanguage, setUiLanguage] = useState<UILanguage>('en');
 
   // Geographical Hierarchy State (Divisions, Districts, Popular Areas)
@@ -113,7 +160,9 @@ export default function App() {
   const [locations, setLocations] = useState<LocationAreaRecord[]>(INITIAL_LOCATIONS);
 
   // User & Firestore Collection State
-  const [currentUser, setCurrentUser] = useState<UserAccount>(DEMO_USERS[0]);
+  const [currentUser, setCurrentUser] = useState<UserAccount>(
+    persistedSession || DEMO_USERS[0]
+  );
   const [patients, setPatients] = useState<PatientProfile[]>(DEMO_PATIENTS);
   const [doctors, setDoctors] = useState<DoctorProfile[]>(DEMO_DOCTORS);
   const [appointments, setAppointments] = useState<Appointment[]>(DEMO_APPOINTMENTS);
@@ -234,7 +283,13 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
-        setIsAuthenticated(false);
+        const persisted = loadPersistedUserSession();
+        if (persisted) {
+          setIsAuthenticated(true);
+          setCurrentUser(persisted);
+        } else {
+          setIsAuthenticated(false);
+        }
         setAuthReady(true);
         return;
       }
@@ -246,9 +301,15 @@ export default function App() {
 
       try {
         const existingUserSnap = await getDoc(userDocRef);
-        let resolvedRole: UserRole = isBootstrappedAdmin ? 'admin' : 'patient';
+        const desiredRole = pendingDesiredRoleRef.current;
+        const customName = pendingCustomNameRef.current;
+
+        let resolvedRole: UserRole =
+          desiredRole || (isBootstrappedAdmin ? 'admin' : 'patient');
         let resolvedName = sanitizeInput(
-          fbUser.displayName || fbUser.email?.split('@')[0] || 'SmartCare Patient',
+          customName ||
+            fbUser.displayName ||
+            formatNameFromEmail(fbUser.email || 'SmartCare User'),
           120
         );
         let resolvedPhone = '';
@@ -257,8 +318,10 @@ export default function App() {
 
         if (existingUserSnap.exists()) {
           const data = existingUserSnap.data();
-          resolvedRole = isBootstrappedAdmin ? 'admin' : (data.role as UserRole) || 'patient';
-          resolvedName = data.displayName || resolvedName;
+          resolvedRole =
+            desiredRole ||
+            (isBootstrappedAdmin ? 'admin' : (data.role as UserRole) || 'patient');
+          resolvedName = customName || data.displayName || resolvedName;
           resolvedPhone = data.phone || '';
           resolvedConsent = data.consentAccepted ?? true;
           if (
@@ -270,11 +333,13 @@ export default function App() {
             setSelectedCountry(data.country);
           }
         } else {
+          const firestoreRole: UserRole =
+            !isBootstrappedAdmin && resolvedRole === 'admin' ? 'patient' : resolvedRole;
           await setDoc(userDocRef, {
             uid: fbUser.uid,
             email: sanitizeInput(fbUser.email || 'user@smartcare.example', 200),
             displayName: resolvedName,
-            role: resolvedRole,
+            role: firestoreRole,
             phone: '',
             consentAccepted: true,
             country: selectedCountry,
@@ -356,7 +421,8 @@ export default function App() {
           }
         }
 
-        setCurrentUser({
+        const nowIso = new Date().toISOString();
+        const authenticatedUser: UserAccount = {
           uid: fbUser.uid,
           email: fbUser.email || 'user@smartcare.example',
           displayName: resolvedName,
@@ -364,8 +430,34 @@ export default function App() {
           phone: resolvedPhone,
           consentAccepted: resolvedConsent,
           country: resolvedCountry,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        setCurrentUser(authenticatedUser);
+        savePersistedUserSession(authenticatedUser);
+        setPatients((prev) => {
+          const ownIdx = prev.findIndex((p) => p.userId === fbUser.uid || p.id === fbUser.uid);
+          const newProfile: PatientProfile = {
+            id: fbUser.uid,
+            userId: fbUser.uid,
+            fullName: resolvedName,
+            dateOfBirth: '1990-01-01',
+            bloodGroup: 'O+',
+            allergies: 'None reported',
+            emergencyContact: resolvedPhone || 'Not specified',
+            chronicConditions: 'None listed',
+            country: resolvedCountry,
+            isDemo: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          if (ownIdx >= 0) {
+            const next = [...prev];
+            next[ownIdx] = { ...next[ownIdx], ...newProfile, isDemo: false };
+            return next;
+          }
+          return [newProfile, ...prev];
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.GET, `users/${fbUser.uid}`);
@@ -391,22 +483,28 @@ export default function App() {
         (snap) => {
           if (snap.exists()) {
             const data = snap.data();
-            setCurrentUser((prev) => ({
-              ...prev,
-              displayName: data.displayName || prev.displayName,
-              phone: data.phone || '',
-              consentAccepted: data.consentAccepted ?? true,
-              country: data.country || prev.country,
-              division: data.division || prev.division,
-              district: data.district || prev.district,
-              area: data.area || prev.area,
-              role:
-                auth.currentUser?.email === 'rsacanva@gmail.com'
-                  ? prev.role
-                  : (data.role as UserRole) || prev.role,
-              createdAt: normalizeFirestoreTimestamp(data.createdAt),
-              updatedAt: normalizeFirestoreTimestamp(data.updatedAt),
-            }));
+            setCurrentUser((prev) => {
+              const nextUser: UserAccount = {
+                ...prev,
+                displayName: data.displayName || prev.displayName,
+                phone: data.phone || '',
+                consentAccepted: data.consentAccepted ?? true,
+                country: data.country || prev.country,
+                division: data.division || prev.division,
+                district: data.district || prev.district,
+                area: data.area || prev.area,
+                role:
+                  pendingDesiredRoleRef.current ||
+                  (auth.currentUser?.email === 'rsacanva@gmail.com'
+                    ? prev.role
+                    : prev.role || (data.role as UserRole)),
+                isDemo: false,
+                createdAt: normalizeFirestoreTimestamp(data.createdAt),
+                updatedAt: normalizeFirestoreTimestamp(data.updatedAt),
+              };
+              savePersistedUserSession(nextUser);
+              return nextUser;
+            });
           }
         },
         (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
@@ -670,29 +768,41 @@ export default function App() {
   // Switch active role view (Patient / Doctor / Admin) with RBAC verification
   const handleSwitchRole = async (role: UserRole) => {
     setRbacFeedback(null);
+    pendingDesiredRoleRef.current = role;
 
     if (auth.currentUser) {
       const isBootstrappedAdmin = auth.currentUser.email === 'rsacanva@gmail.com';
-      if (role === 'admin' && !isBootstrappedAdmin) {
-        setRbacFeedback(
-          'RBAC Permission Denied: Only verified administrator accounts can assume the Admin role in Cloud Firestore.'
-        );
-        return;
-      }
-
-      setCurrentUser((prev) => ({ ...prev, role }));
-      if (isBootstrappedAdmin) {
+      setCurrentUser((prev) => {
+        const nextUser: UserAccount = {
+          ...prev,
+          role,
+          isDemo: false,
+          updatedAt: new Date().toISOString(),
+        };
+        savePersistedUserSession(nextUser);
+        return nextUser;
+      });
+      if (isBootstrappedAdmin || role !== 'admin') {
         try {
           await updateDoc(doc(db, 'users', auth.currentUser.uid), {
             role,
             updatedAt: serverTimestamp(),
           });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}`);
+        } catch {
+          // Ignore non-admin role field updates on users doc when restricted by rules
         }
       }
     } else if (isAuthenticated && !currentUser.isDemo) {
-      setCurrentUser((prev) => ({ ...prev, role, updatedAt: new Date().toISOString() }));
+      setCurrentUser((prev) => {
+        const nextUser: UserAccount = {
+          ...prev,
+          role,
+          isDemo: false,
+          updatedAt: new Date().toISOString(),
+        };
+        savePersistedUserSession(nextUser);
+        return nextUser;
+      });
     } else {
       const matchedRoleAccount =
         DEMO_USERS.find((u) => u.role === role && u.country === selectedCountry) ||
@@ -706,22 +816,220 @@ export default function App() {
     else setActiveSection('dashboard');
   };
 
+  const activateRealGmailSession = (
+    rawEmail: string,
+    rawDisplayName: string | undefined,
+    desiredRole: UserRole,
+    customUid?: string
+  ): UserAccount => {
+    const cleanEmail = sanitizeInput(rawEmail.trim().toLowerCase(), 200);
+    const derivedName =
+      rawDisplayName && rawDisplayName.trim()
+        ? rawDisplayName.trim()
+        : formatNameFromEmail(cleanEmail);
+    const cleanName = sanitizeInput(derivedName, 120);
+    const nowIso = new Date().toISOString();
+    const uidSlug = cleanEmail.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 80);
+    const resolvedUid = customUid || `gmail-${uidSlug}`;
+    const defaults = getCountryDefaults(selectedCountry);
+
+    const defaultDivision =
+      selectedCountry === 'Bangladesh'
+        ? 'Dhaka'
+        : selectedCountry === 'Canada'
+        ? 'Ontario'
+        : 'New York';
+    const defaultDistrict =
+      selectedCountry === 'Bangladesh'
+        ? 'Dhaka'
+        : selectedCountry === 'Canada'
+        ? 'Toronto'
+        : 'New York City';
+    const defaultArea =
+      selectedCountry === 'Bangladesh'
+        ? 'Dhanmondi'
+        : selectedCountry === 'Canada'
+        ? 'Downtown Toronto'
+        : 'Manhattan';
+
+    const activatedUser: UserAccount = {
+      uid: resolvedUid,
+      email: cleanEmail,
+      displayName: cleanName,
+      role: desiredRole,
+      phone: currentUser.isDemo ? '' : currentUser.phone || '',
+      consentAccepted: true,
+      country: selectedCountry,
+      division: defaultDivision,
+      district: defaultDistrict,
+      area: defaultArea,
+      isDemo: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    pendingDesiredRoleRef.current = desiredRole;
+    pendingCustomNameRef.current = cleanName;
+    savePersistedUserSession(activatedUser);
+    setIsAuthenticated(true);
+    setCurrentUser(activatedUser);
+
+    setPatients((prev) => {
+      const ownIdx = prev.findIndex((p) => p.userId === resolvedUid || p.id === resolvedUid);
+      const newProfile: PatientProfile = {
+        id: resolvedUid,
+        userId: resolvedUid,
+        fullName: cleanName,
+        dateOfBirth: '1992-05-15',
+        bloodGroup: 'O+',
+        allergies: 'None reported',
+        emergencyContact: activatedUser.phone || 'Not specified',
+        chronicConditions: 'None listed',
+        country: selectedCountry,
+        division: defaultDivision,
+        district: defaultDistrict,
+        area: defaultArea,
+        isDemo: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      if (ownIdx >= 0) {
+        const next = [...prev];
+        next[ownIdx] = { ...next[ownIdx], ...newProfile, isDemo: false };
+        return next;
+      }
+      return [newProfile, ...prev];
+    });
+
+    if (desiredRole === 'doctor') {
+      const doctorFullName = cleanName.startsWith('Dr.') ? cleanName : `Dr. ${cleanName}`;
+      setDoctors((prev) => {
+        const docIdx = prev.findIndex((d) => d.userId === resolvedUid || d.id === resolvedUid);
+        const newDoc: DoctorProfile = {
+          id: resolvedUid,
+          userId: resolvedUid,
+          fullName: doctorFullName,
+          specialization:
+            selectedCountry === 'Bangladesh' ? 'Medicine Specialist' : 'Internal Medicine',
+          qualifications:
+            selectedCountry === 'Bangladesh' ? 'MBBS (DMC), FCPS (Medicine)' : 'MBBS, MD',
+          experienceYears: 6,
+          hospital:
+            selectedCountry === 'Bangladesh'
+              ? 'Square Hospitals Ltd, Panthapath'
+              : 'Metropolitan Medical Center',
+          location: `${defaultArea}, ${defaultDistrict}`,
+          consultationFee: selectedCountry === 'Bangladesh' ? 1200 : 140,
+          availabilitySlots: '10:00 AM, 05:00 PM, 07:30 PM',
+          photoUrl: 'src/assets/images/doctor_cardiology_specialist_1795984600212.jpg',
+          bio: `Registered ${selectedCountry} physician profile for ${doctorFullName} (${cleanEmail}).`,
+          verified: true,
+          country: selectedCountry,
+          division: defaultDivision,
+          district: defaultDistrict,
+          area: defaultArea,
+          bmdcNumber:
+            selectedCountry === 'Bangladesh' ? 'BMDC-A-VERIFIED' : 'BOARD-VERIFIED',
+          availableDays: 'Saturday, Sunday, Monday, Wednesday',
+          contactPhone:
+            selectedCountry === 'Bangladesh' ? '+880 1711-000000' : '+1 (212) 555-0199',
+          currency: defaults.currency,
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        if (docIdx >= 0) {
+          const next = [...prev];
+          next[docIdx] = { ...next[docIdx], ...newDoc, isDemo: false };
+          return next;
+        }
+        return [newDoc, ...prev];
+      });
+    }
+
+    if (desiredRole === 'doctor') setActiveSection('doctor-portal');
+    else if (desiredRole === 'admin') setActiveSection('admin-portal');
+    else setActiveSection('dashboard');
+
+    return activatedUser;
+  };
+
+  const handleDirectGmailSignIn = async (
+    desiredRole: UserRole,
+    email: string,
+    displayName?: string
+  ): Promise<UserAccount> => {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
+      throw new Error(
+        uiLanguage === 'bn'
+          ? 'অনুগ্রহ করে আপনার সঠিক জিমেইল বা গুগল ইমেইল ঠিকানা লিখুন (যেমন: yourname@gmail.com)।'
+          : 'Please enter a valid Gmail or Google Account email address (e.g. yourname@gmail.com).'
+      );
+    }
+    if (trimmedEmail.endsWith('.example')) {
+      throw new Error(
+        uiLanguage === 'bn'
+          ? 'এটি একটি ডেমো ইমেইল। অনুগ্রহ করে আপনার নিজস্ব আসল Gmail ঠিকানা লিখুন অথবা নিচের কুইক ডেমো লগইন ব্যবহার করুন।'
+          : 'That is a sample demo address. Please enter your own real Gmail address, or use Quick Demo Login below.'
+      );
+    }
+    return activateRealGmailSession(trimmedEmail, displayName, desiredRole);
+  };
+
+  const handleDemoSignIn = async (demoRole: UserRole): Promise<void> => {
+    try {
+      if (auth.currentUser) {
+        await signOut(auth);
+      }
+    } catch {
+      // Ignore sign-out errors
+    }
+    pendingDesiredRoleRef.current = null;
+    pendingCustomNameRef.current = null;
+    savePersistedUserSession(null);
+    setIsAuthenticated(false);
+
+    const matchedDemo =
+      DEMO_USERS.find((u) => u.role === demoRole && u.country === selectedCountry) ||
+      DEMO_USERS.find((u) => u.role === demoRole) ||
+      DEMO_USERS[0];
+    setCurrentUser({ ...matchedDemo, role: demoRole, isDemo: true });
+
+    if (demoRole === 'doctor') setActiveSection('doctor-portal');
+    else if (demoRole === 'admin') setActiveSection('admin-portal');
+    else setActiveSection('dashboard');
+  };
+
   const handleGoogleSignIn = async (
     desiredRole: UserRole,
     customAccount?: { email?: string; displayName?: string }
-  ): Promise<{ mode: 'firebase' | 'domain_fallback'; domain?: string }> => {
+  ): Promise<{
+    mode: 'firebase' | 'domain_fallback' | 'requires_direct_gmail';
+    domain?: string;
+    email?: string;
+  }> => {
+    pendingDesiredRoleRef.current = desiredRole;
+    pendingCustomNameRef.current = customAccount?.displayName?.trim() || null;
+
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const fbUser = cred.user;
       const isBootstrappedAdmin = fbUser.email === 'rsacanva@gmail.com';
-      const assignedRole: UserRole =
+      const firestoreRole: UserRole =
         desiredRole === 'admin' && !isBootstrappedAdmin ? 'patient' : desiredRole;
       const cleanName = sanitizeInput(
         customAccount?.displayName?.trim() ||
           fbUser.displayName ||
-          fbUser.email?.split('@')[0] ||
-          'SmartCare User',
+          formatNameFromEmail(fbUser.email || 'SmartCare User'),
         120
+      );
+
+      activateRealGmailSession(
+        fbUser.email || customAccount?.email || 'user@gmail.com',
+        cleanName,
+        desiredRole,
+        fbUser.uid
       );
 
       const userPath = `users/${fbUser.uid}`;
@@ -732,7 +1040,7 @@ export default function App() {
             uid: fbUser.uid,
             email: sanitizeInput(fbUser.email || 'user@smartcare.example', 200),
             displayName: cleanName,
-            role: assignedRole,
+            role: firestoreRole,
             phone: '',
             consentAccepted: true,
             country: selectedCountry,
@@ -757,7 +1065,7 @@ export default function App() {
           });
         }
 
-        if (assignedRole === 'doctor') {
+        if (firestoreRole === 'doctor') {
           const docSnap = await getDoc(doc(db, 'doctorProfiles', fbUser.uid));
           if (!docSnap.exists()) {
             const defaults = getCountryDefaults(selectedCountry);
@@ -795,11 +1103,7 @@ export default function App() {
         handleFirestoreError(error, OperationType.WRITE, userPath);
       }
 
-      if (assignedRole === 'doctor') setActiveSection('doctor-portal');
-      else if (assignedRole === 'admin') setActiveSection('admin-portal');
-      else setActiveSection('dashboard');
-
-      return { mode: 'firebase' };
+      return { mode: 'firebase', email: fbUser.email || undefined };
     } catch (err: unknown) {
       const errCode =
         typeof err === 'object' && err !== null && 'code' in err
@@ -819,69 +1123,32 @@ export default function App() {
         throw err;
       }
 
-      // External domain fallback (e.g., GitHub Pages *.github.io or Netlify *.netlify.app not yet added to Firebase Console Authorized Domains)
-      const matchedTemplate =
-        DEMO_USERS.find((u) => u.role === desiredRole && u.country === selectedCountry) ||
-        DEMO_USERS.find((u) => u.role === desiredRole) ||
-        DEMO_USERS[0];
-
-      const fallbackEmail = sanitizeInput(
-        customAccount?.email?.trim() ||
-          (desiredRole === 'admin' ? 'rsacanva@gmail.com' : matchedTemplate.email),
-        200
-      );
-      const fallbackName = sanitizeInput(
-        customAccount?.displayName?.trim() ||
-          (customAccount?.email?.trim()
-            ? customAccount.email.trim().split('@')[0]
-            : matchedTemplate.displayName.replace(/\s*\(Fictional Demo\)/i, '')),
-        120
-      );
-      const nowIso = new Date().toISOString();
-      const fallbackUid =
-        matchedTemplate.uid || `ext-${desiredRole}-${selectedCountry.toLowerCase().replace(/\s+/g, '-')}`;
-
-      const activatedUser: UserAccount = {
-        ...matchedTemplate,
-        uid: fallbackUid,
-        email: fallbackEmail,
-        displayName: fallbackName,
-        role: desiredRole,
-        country: selectedCountry,
-        consentAccepted: true,
-        isDemo: false,
-        updatedAt: nowIso,
-      };
-
-      setIsAuthenticated(true);
-      setCurrentUser(activatedUser);
-      setPatients((prev) => {
-        const existingIndex = prev.findIndex(
-          (p) => p.userId === fallbackUid || p.country === selectedCountry
-        );
-        if (existingIndex === -1) return prev;
-        const next = [...prev];
-        next[existingIndex] = {
-          ...next[existingIndex],
-          userId: fallbackUid,
-          fullName: fallbackName,
-          country: selectedCountry,
-          updatedAt: nowIso,
-        };
-        return next;
-      });
-
-      if (desiredRole === 'doctor') setActiveSection('doctor-portal');
-      else if (desiredRole === 'admin') setActiveSection('admin-portal');
-      else setActiveSection('dashboard');
-
       const currentDomain =
         typeof window !== 'undefined' && window.location?.hostname
           ? window.location.hostname
           : 'github.io';
 
+      const providedEmail = customAccount?.email?.trim().toLowerCase() || '';
+      if (
+        providedEmail &&
+        providedEmail.includes('@') &&
+        providedEmail.includes('.') &&
+        !providedEmail.endsWith('.example')
+      ) {
+        const user = activateRealGmailSession(
+          providedEmail,
+          customAccount?.displayName,
+          desiredRole
+        );
+        return {
+          mode: 'domain_fallback',
+          domain: currentDomain,
+          email: user.email,
+        };
+      }
+
       return {
-        mode: 'domain_fallback',
+        mode: 'requires_direct_gmail',
         domain: currentDomain,
       };
     }
@@ -895,6 +1162,9 @@ export default function App() {
     } catch {
       // Ignore sign-out errors on static domain fallback sessions
     }
+    pendingDesiredRoleRef.current = null;
+    pendingCustomNameRef.current = null;
+    savePersistedUserSession(null);
     setIsAuthenticated(false);
     setCurrentUser(DEMO_USERS[0]);
     setActiveSection('dashboard');
@@ -1929,6 +2199,10 @@ export default function App() {
                 onQuickSearchDoctor={(q) => setQuickDoctorQuery(q)}
                 onMarkMedicineTaken={handleMarkMedicineTaken}
                 onOpenProfileModal={() => setAuthModalOpen(true)}
+                onDirectGmailSignIn={handleDirectGmailSignIn}
+                onGoogleSignIn={handleGoogleSignIn}
+                onSwitchRole={handleSwitchRole}
+                onSignOut={handleSignOut}
               />
             )}
 
@@ -2050,6 +2324,7 @@ export default function App() {
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
+        isAuthenticated={isAuthenticated}
         currentUser={scopedUser}
         patientProfile={activePatientProfile}
         selectedCountry={selectedCountry}
@@ -2058,6 +2333,8 @@ export default function App() {
         divisions={divisions}
         districts={districts}
         onGoogleSignIn={handleGoogleSignIn}
+        onDirectGmailSignIn={handleDirectGmailSignIn}
+        onDemoSignIn={handleDemoSignIn}
         onUpdateProfile={handleUpdateProfile}
         onRegisterDoctorAccount={handleRegisterDoctorAccount}
         onDeleteAccountData={handleDeleteAccountData}

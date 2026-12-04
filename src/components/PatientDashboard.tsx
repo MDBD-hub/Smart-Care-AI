@@ -9,6 +9,8 @@ import {
   FileText,
   Globe,
   HeartPulse,
+  LogOut,
+  Mail,
   MapPin,
   Phone,
   Pill,
@@ -16,6 +18,7 @@ import {
   ShieldAlert,
   Sparkles,
   Stethoscope,
+  UserCheck,
 } from 'lucide-react';
 import { CLINICAL_HERO_IMAGE } from '../data/demoData';
 import type {
@@ -29,6 +32,7 @@ import type {
   SupportedCountry,
   UILanguage,
   UserAccount,
+  UserRole,
 } from '../types/healthcare';
 import {
   filterDoctorsByCountryAndCriteria,
@@ -54,6 +58,17 @@ interface PatientDashboardProps {
   onQuickSearchDoctor: (query: string) => void;
   onMarkMedicineTaken: (reminderId: string) => void;
   onOpenProfileModal: () => void;
+  onDirectGmailSignIn?: (
+    desiredRole: UserRole,
+    email: string,
+    displayName?: string
+  ) => Promise<UserAccount>;
+  onGoogleSignIn?: (
+    desiredRole: UserRole,
+    customAccount?: { email?: string; displayName?: string }
+  ) => Promise<unknown>;
+  onSwitchRole?: (role: UserRole) => void;
+  onSignOut?: () => void;
 }
 
 export const PatientDashboard: React.FC<PatientDashboardProps> = ({
@@ -72,15 +87,25 @@ export const PatientDashboard: React.FC<PatientDashboardProps> = ({
   onQuickSearchDoctor,
   onMarkMedicineTaken,
   onOpenProfileModal,
+  onDirectGmailSignIn,
+  onGoogleSignIn,
+  onSwitchRole,
+  onSignOut,
 }) => {
   const [quickQuery, setQuickQuery] = useState('');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [inlineEmail, setInlineEmail] = useState('');
+  const [inlineName, setInlineName] = useState('');
+  const [inlineRole, setInlineRole] = useState<UserRole>('patient');
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   const isBn = uiLanguage === 'bn';
   const countryDefaults = getCountryDefaults(selectedCountry);
   const currentLocalTime = formatTimeInTimezone(new Date(), countryDefaults.timezone, uiLanguage);
   const isDemoPatientRecord = Boolean(!isAuthenticated || patientProfile.isDemo || currentUser.isDemo);
-  const cleanPatientName = patientProfile.fullName
+  const cleanPatientName = (
+    !isDemoPatientRecord ? currentUser.displayName || patientProfile.fullName : patientProfile.fullName
+  )
     .replace(' (Fictional Demo Record)', '')
     .replace(' (Fictional Demo Patient)', '');
 
@@ -122,36 +147,170 @@ export const PatientDashboard: React.FC<PatientDashboardProps> = ({
     onNavigate('doctors');
   };
 
+  const handleInlineGmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInlineError(null);
+    const trimmed = inlineEmail.trim().toLowerCase();
+    if (!trimmed || !trimmed.includes('@') || !trimmed.includes('.')) {
+      setInlineError(
+        isBn
+          ? 'অনুগ্রহ করে আপনার Gmail বা Google ইমেইল লিখুন (যেমন: yourname@gmail.com)'
+          : 'Please enter your Gmail or Google email address (e.g. yourname@gmail.com)'
+      );
+      return;
+    }
+    try {
+      if (onDirectGmailSignIn) {
+        await onDirectGmailSignIn(inlineRole, trimmed, inlineName);
+      } else if (onGoogleSignIn) {
+        await onGoogleSignIn(inlineRole, { email: trimmed, displayName: inlineName });
+      }
+      setInlineEmail('');
+      setInlineName('');
+    } catch (err) {
+      setInlineError(err instanceof Error ? err.message : 'Sign-in failed.');
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Clear Fictional Demo Patient Notice when viewing sample records */}
-      {isDemoPatientRecord && (
+      {/* Direct 1-Step Google / Gmail Sign-In Card when in Demo Mode, or Verified Account Bar when Signed In */}
+      {isDemoPatientRecord ? (
         <div
           role="status"
-          className="bg-amber-50/90 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950"
+          className="bg-amber-50/90 border border-amber-200 rounded-xl p-4 space-y-3 text-xs text-amber-950"
         >
-          <div className="flex items-start sm:items-center gap-2.5">
-            <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
-            <div>
-              <span className="font-bold">
-                {isBn
-                  ? 'কাল্পনিক ডেমো রোগীর রেকর্ড (Fictional Demo Patient Record — Not Real Clinical Data): '
-                  : 'Fictional Demo Patient Record — Not Real Clinical Data: '}
-              </span>
-              <span>
-                {isBn
-                  ? `আপনি বর্তমানে ${selectedCountry === 'Bangladesh' ? 'বাংলাদেশ' : selectedCountry}-এর জন্য একটি কাল্পনিক ডেমো প্রোফাইল (${cleanPatientName}) দেখছেন। আপনার নিজস্ব ব্যক্তিগত স্বাস্থ্য রেকর্ড সংরক্ষণ করতে সাইন ইন করুন।`
-                  : `You are viewing a clearly labeled fictional sample profile (${cleanPatientName}, ${selectedCountry}) for testing. Sign in to manage real personal health records.`}
-              </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+              <div>
+                <span className="font-bold">
+                  {isBn
+                    ? 'কাল্পনিক ডেমো মোড চালু আছে — আপনার নিজস্ব Gmail দিয়ে সরাসরি লগইন করুন: '
+                    : 'Fictional Demo Patient Record — Sign in directly with your Gmail / Google Account below: '}
+                </span>
+                <span>
+                  {isBn
+                    ? `বর্তমানে স্যাম্পল ডেমো প্রোফাইল (${cleanPatientName}, ${selectedCountry}) দেখানো হচ্ছে। নিচের বক্সে আপনার যেকোনো Gmail লিখে ১-ক্লিকে নিজের প্রোফাইলে লগইন করুন।`
+                    : `Currently previewing sample profile (${cleanPatientName}, ${selectedCountry}). Enter any Gmail address below to sign in immediately.`}
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onOpenProfileModal}
+              className="px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              {isBn ? 'সকল লগইন অপশন' : 'More Sign-In Options'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onOpenProfileModal}
-            className="px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+
+          <form
+            onSubmit={handleInlineGmailLogin}
+            className="pt-2.5 border-t border-amber-200/80 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
           >
-            {isBn ? 'সাইন ইন / প্রোফাইল' : 'Sign In / Profile'}
-          </button>
+            <div className="sm:col-span-4">
+              <input
+                type="email"
+                value={inlineEmail}
+                onChange={(e) => setInlineEmail(e.target.value)}
+                placeholder={isBn ? 'আপনার Gmail লিখুন (yourname@gmail.com)' : 'Enter your Gmail (yourname@gmail.com)'}
+                aria-label="Your Gmail or Google Account email"
+                className="w-full px-3 py-2 text-xs bg-white text-slate-900 border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <input
+                type="text"
+                value={inlineName}
+                onChange={(e) => setInlineName(e.target.value)}
+                placeholder={isBn ? 'আপনার নাম (ঐচ্ছিক)' : 'Your Full Name (optional)'}
+                aria-label="Your full name"
+                className="w-full px-3 py-2 text-xs bg-white text-slate-900 border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <select
+                value={inlineRole}
+                onChange={(e) => setInlineRole(e.target.value as UserRole)}
+                aria-label="Select sign-in role"
+                className="w-full px-2.5 py-2 text-xs font-semibold bg-white text-slate-900 border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]"
+              >
+                <option value="patient">{isBn ? 'রোল: Patient' : 'Role: Patient'}</option>
+                <option value="doctor">{isBn ? 'রোল: Doctor' : 'Role: Doctor'}</option>
+                <option value="admin">{isBn ? 'রোল: Admin' : 'Role: Admin'}</option>
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                className="w-full py-2 px-3.5 bg-[#1769AA] hover:bg-[#12558a] text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 shadow-2xs"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span>{isBn ? 'Gmail দিয়ে লগইন করুন' : 'Continue with Gmail'}</span>
+              </button>
+            </div>
+          </form>
+
+          {inlineError && (
+            <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5">
+              {inlineError}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div
+          role="status"
+          className="bg-emerald-50/90 border border-emerald-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950"
+        >
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              <strong className="font-bold">
+                {isBn ? 'সাইন-ইন করা Google / Gmail অ্যাকাউন্ট: ' : 'Signed In Google / Gmail Account: '}
+              </strong>
+              <span className="font-semibold">{currentUser.displayName}</span>{' '}
+              <span className="text-emerald-800">({currentUser.email})</span> ·{' '}
+              <span className="uppercase font-bold text-[#1769AA]">{currentUser.role}</span>
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {onSwitchRole && (
+              <div className="inline-flex items-center gap-1 bg-white border border-emerald-200 rounded-lg p-0.5">
+                {(['patient', 'doctor', 'admin'] as UserRole[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => onSwitchRole(r)}
+                    className={`px-2 py-1 text-[11px] font-semibold rounded capitalize transition-colors ${
+                      currentUser.role === r
+                        ? 'bg-[#1769AA] text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onOpenProfileModal}
+              className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-lg font-semibold transition-colors whitespace-nowrap"
+            >
+              {isBn ? 'প্রোফাইল এডিট' : 'Edit Profile'}
+            </button>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="px-3 py-1.5 bg-white hover:bg-red-50 text-red-700 border border-red-200 rounded-lg font-semibold transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{isBn ? 'লগআউট' : 'Sign Out'}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -192,9 +351,14 @@ export const PatientDashboard: React.FC<PatientDashboardProps> = ({
                 <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
                   {isBn ? `স্বাগতম, ${cleanPatientName}` : `Welcome back, ${cleanPatientName}`}
                 </h1>
-                {isDemoPatientRecord && (
+                {isDemoPatientRecord ? (
                   <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-md">
                     {isBn ? 'কাল্পনিক ডেমো প্রোফাইল' : 'Fictional Demo Patient'}
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{currentUser.email}</span>
                   </span>
                 )}
               </div>

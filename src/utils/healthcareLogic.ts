@@ -396,15 +396,44 @@ export function getCountryScopedClinicalData(params: {
     scopedUser = matchedDemoUser;
   }
 
-  // 2. Resolve Patient Profile: if authenticated, use the authenticated user's profile; if demo/unauthenticated, use the country-matching patient profile
-  let scopedPatientProfile =
-    patients.find((p) => p.userId === scopedUser.uid || p.id === scopedUser.uid) ||
-    patients.find((p) => p.country === selectedCountry) ||
-    patients[0];
+  // 2. Resolve Patient Profile: if authenticated with a real account, use or synthesize the user's non-demo profile; if demo/unauthenticated, use the country-matching demo patient profile
+  const matchedOwnPatient = patients.find(
+    (p) => (p.userId === scopedUser.uid || p.id === scopedUser.uid) && !p.isDemo
+  );
+  const countryTemplatePatient =
+    patients.find((p) => p.country === selectedCountry) || patients[0];
 
-  if (!isAuthenticated || scopedPatientProfile?.isDemo) {
+  let scopedPatientProfile: PatientProfile;
+  if (isAuthenticated && !scopedUser.isDemo) {
+    scopedPatientProfile = matchedOwnPatient
+      ? {
+          ...matchedOwnPatient,
+          fullName: matchedOwnPatient.fullName || scopedUser.displayName,
+          country: (matchedOwnPatient.country as SupportedCountry) || selectedCountry,
+          isDemo: false,
+        }
+      : {
+          id: scopedUser.uid,
+          userId: scopedUser.uid,
+          fullName: scopedUser.displayName,
+          dateOfBirth: countryTemplatePatient?.dateOfBirth || '1990-01-01',
+          bloodGroup: countryTemplatePatient?.bloodGroup || 'O+',
+          allergies: 'None reported',
+          emergencyContact: scopedUser.phone || 'Not specified',
+          chronicConditions: 'None listed',
+          country: selectedCountry,
+          division: scopedUser.division || countryTemplatePatient?.division,
+          district: scopedUser.district || countryTemplatePatient?.district,
+          area: scopedUser.area || countryTemplatePatient?.area,
+          isDemo: false,
+          createdAt: scopedUser.createdAt,
+          updatedAt: scopedUser.updatedAt,
+        };
+  } else {
     scopedPatientProfile =
-      patients.find((p) => p.country === selectedCountry) || scopedPatientProfile;
+      patients.find((p) => p.country === selectedCountry) ||
+      patients.find((p) => p.userId === scopedUser.uid || p.id === scopedUser.uid) ||
+      patients[0];
   }
 
   const targetPatientId = scopedPatientProfile?.id || scopedUser.uid;

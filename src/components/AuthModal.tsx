@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Globe, Lock, Shield, Trash2, UserCheck, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Globe, Lock, Mail, Shield, Trash2, UserCheck, X } from 'lucide-react';
 import { GLOBAL_SPECIALTIES, SUPPORTED_COUNTRIES } from '../data/demoData';
 import type {
   CurrencyCode,
@@ -16,6 +16,7 @@ import { getCountryDefaults, sanitizeInput } from '../utils/healthcareLogic';
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isAuthenticated?: boolean;
   currentUser: UserAccount;
   patientProfile: PatientProfile;
   selectedCountry: SupportedCountry;
@@ -26,7 +27,17 @@ interface AuthModalProps {
   onGoogleSignIn: (
     desiredRole: UserRole,
     customAccount?: { email?: string; displayName?: string }
-  ) => Promise<{ mode: 'firebase' | 'domain_fallback'; domain?: string } | void>;
+  ) => Promise<{
+    mode: 'firebase' | 'domain_fallback' | 'requires_direct_gmail';
+    domain?: string;
+    email?: string;
+  } | void>;
+  onDirectGmailSignIn?: (
+    desiredRole: UserRole,
+    email: string,
+    displayName?: string
+  ) => Promise<UserAccount>;
+  onDemoSignIn?: (demoRole: UserRole) => Promise<void>;
   onUpdateProfile: (
     updatedUser: Partial<UserAccount>,
     updatedPatient: Partial<PatientProfile>
@@ -56,6 +67,7 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
+  isAuthenticated = false,
   currentUser,
   patientProfile,
   selectedCountry,
@@ -64,16 +76,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   divisions,
   districts,
   onGoogleSignIn,
+  onDirectGmailSignIn,
+  onDemoSignIn,
   onUpdateProfile,
   onRegisterDoctorAccount,
   onDeleteAccountData,
 }) => {
   const isBn = uiLanguage === 'bn';
+  const gmailInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<'auth' | 'profile' | 'doctor_reg' | 'privacy'>('auth');
   const [selectedRole, setSelectedRole] = useState<UserRole>(currentUser.role);
-  const [signInEmail, setSignInEmail] = useState<string>(currentUser.email);
+  const [signInEmail, setSignInEmail] = useState<string>(
+    isAuthenticated && !currentUser.isDemo ? currentUser.email : ''
+  );
   const [signInName, setSignInName] = useState<string>(
-    currentUser.displayName.replace(/\s*\(Fictional Demo\)/i, '')
+    isAuthenticated && !currentUser.isDemo ? currentUser.displayName : ''
   );
   const [fallbackDomainNotice, setFallbackDomainNotice] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState(currentUser.displayName);
@@ -125,15 +142,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   );
   const [docBio, setDocBio] = useState('');
 
-  const [resetEmail, setResetEmail] = useState(currentUser.email);
+  const [resetEmail, setResetEmail] = useState(
+    isAuthenticated && !currentUser.isDemo ? currentUser.email : ''
+  );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setSelectedRole(currentUser.role);
-    setSignInEmail(currentUser.role === 'admin' ? 'rsacanva@gmail.com' : currentUser.email);
-    setSignInName(currentUser.displayName.replace(/\s*\(Fictional Demo\)/i, ''));
+    if (isAuthenticated && !currentUser.isDemo && !currentUser.email.endsWith('.example')) {
+      setSignInEmail(currentUser.email);
+      setSignInName(currentUser.displayName);
+      setResetEmail(currentUser.email);
+    } else {
+      setSignInEmail('');
+      setSignInName('');
+      setResetEmail('');
+    }
     setDisplayName(currentUser.displayName);
     setPhone(currentUser.phone || '');
     setProfileCountry((currentUser.country as SupportedCountry) || selectedCountry);
@@ -141,13 +167,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setProfileDistrict(currentUser.district || '');
     setProfileArea(currentUser.area || '');
     setConsentAccepted(currentUser.consentAccepted);
-    setResetEmail(currentUser.email);
     setDateOfBirth(patientProfile.dateOfBirth);
     setBloodGroup(patientProfile.bloodGroup);
     setAllergies(patientProfile.allergies);
     setEmergencyContact(patientProfile.emergencyContact);
     setChronicConditions(patientProfile.chronicConditions);
-  }, [isOpen, currentUser, patientProfile, selectedCountry]);
+  }, [isOpen, isAuthenticated, currentUser, patientProfile, selectedCountry]);
 
   useEffect(() => {
     setDocCountry(selectedCountry);
@@ -299,6 +324,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
+  const handleDirectGmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setFallbackDomainNotice(null);
+
+    const trimmedEmail = signInEmail.trim().toLowerCase();
+    if (!trimmedEmail || !trimmedEmail.includes('@') || !trimmedEmail.includes('.')) {
+      setErrorMsg(
+        isBn
+          ? 'অনুগ্রহ করে আপনার নিজস্ব Gmail বা Google ইমেইল ঠিকানা লিখুন (যেমন: yourname@gmail.com)।'
+          : 'Please enter your Gmail or Google Account email address (e.g. yourname@gmail.com).'
+      );
+      gmailInputRef.current?.focus();
+      return;
+    }
+
+    try {
+      if (onDirectGmailSignIn) {
+        const signedInUser = await onDirectGmailSignIn(selectedRole, trimmedEmail, signInName);
+        setStatusMsg(
+          isBn
+            ? `সফলভাবে আপনার জিমেইল অ্যাকাউন্ট (${signedInUser.email}) দিয়ে ${selectedRole.toUpperCase()} হিসেবে লগইন সম্পন্ন হয়েছে!`
+            : `Signed in directly as ${signedInUser.displayName} (${signedInUser.email}) with role ${selectedRole.toUpperCase()}!`
+        );
+      } else {
+        await onGoogleSignIn(selectedRole, {
+          email: trimmedEmail,
+          displayName: signInName,
+        });
+        setStatusMsg(
+          isBn
+            ? `সফলভাবে ${trimmedEmail} দিয়ে সাইন ইন সম্পন্ন হয়েছে।`
+            : `Signed in successfully with ${trimmedEmail}.`
+        );
+      }
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not sign in with Gmail.');
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -316,8 +383,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </h2>
             <p className="text-xs text-slate-500">
               {isBn
-                ? 'বাংলাদেশ, যুক্তরাষ্ট্র ও কানাডা · রোল-ভিত্তিক অ্যাক্সেস কন্ট্রোল'
-                : 'Bangladesh, USA & Canada Support · Role-Based Access Control'}
+                ? 'বাংলাদেশ, যুক্তরাষ্ট্র ও কানাডা · যেকোনো Gmail ও ডেমো লগইন সাপোর্ট'
+                : 'Bangladesh, USA & Canada Support · Any Gmail Account & Demo Login'}
             </p>
           </div>
           <button
@@ -359,17 +426,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         <div className="p-6">
           {statusMsg && (
-            <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>{statusMsg}</span>
+            <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{statusMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md shrink-0"
+              >
+                {isBn ? 'ড্যাশবোর্ডে যান' : 'Go to Dashboard'}
+              </button>
             </div>
           )}
           {fallbackDomainNotice && (
             <div className="mb-4 p-3 bg-sky-50 border border-sky-200 rounded-lg text-xs text-sky-900 space-y-1">
               <p className="font-semibold">
                 {isBn
-                  ? 'এক্সটার্নাল ডোমেইন সেশন সক্রিয় করা হয়েছে'
-                  : 'External Hosting Domain Session Activated'}
+                  ? 'সরাসরি জিমেইল লগইন নির্দেশনা'
+                  : 'Direct Gmail Sign-In Notice'}
               </p>
               <p className="text-sky-800 leading-relaxed">{fallbackDomainNotice}</p>
             </div>
@@ -382,49 +458,53 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {activeTab === 'auth' && (
             <div className="space-y-5">
-              <div className="p-4 bg-[#F4F8FB] border border-slate-200 rounded-xl">
-                <h3 className="text-sm font-semibold text-slate-900 mb-1">
-                  {isBn ? 'ফায়ারবেস গুগল অথেনটিকেশন' : 'Firebase Google Authentication'}
-                </h3>
-                <p className="text-xs text-slate-600 mb-4 leading-relaxed">
-                  {isBn
-                    ? 'আপনার গুগল অ্যাকাউন্ট দিয়ে সাইন ইন করে অ্যাপয়েন্টমেন্ট, মেডিকেল রিপোর্ট, ওষুধের রিমাইন্ডার এবং এআই পরামর্শ ক্লাউড ফায়ারস্টোরে সংরক্ষণ করুন।'
-                    : 'Authenticate with your Google account to persist appointments, medical reports, medicine schedules, and AI consultations to Cloud Firestore.'}
-                </p>
+              {/* Active Session Banner if signed in with a real Gmail account */}
+              {isAuthenticated && !currentUser.isDemo && (
+                <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs text-emerald-950">
+                    <span className="font-bold">
+                      {isBn ? 'বর্তমানে সাইন-ইন করা অ্যাকাউন্ট: ' : 'Currently Signed In: '}
+                    </span>
+                    <span className="font-semibold">{currentUser.displayName}</span>{' '}
+                    <span className="text-emerald-800">({currentUser.email})</span> ·{' '}
+                    <span className="uppercase font-bold text-[#1769AA]">{currentUser.role}</span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-100 text-emerald-900 self-start sm:self-auto">
+                    <UserCheck className="w-3.5 h-3.5" />
+                    {isBn ? 'ভেরিফায়েড সেশন' : 'Active Gmail Session'}
+                  </span>
+                </div>
+              )}
 
-                <div className="mb-4">
+              {/* Direct Gmail / Google Account Sign-In Card */}
+              <form
+                onSubmit={handleDirectGmailSubmit}
+                className="p-4 bg-[#F4F8FB] border border-slate-200 rounded-xl space-y-4"
+              >
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 mb-1">
+                    {isBn
+                      ? 'যেকোনো Gmail / Google অ্যাকাউন্ট দিয়ে সরাসরি লগইন করুন'
+                      : 'Sign In Directly with Any Gmail / Google Account'}
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {isBn
+                      ? 'আপনার নিজস্ব যেকোনো জিমেইল (Gmail) ঠিকানা ও নাম লিখে সরাসরি Patient, Doctor অথবা Admin হিসেবে লগইন করুন অথবা গুগল অ্যাকাউন্ট পপআপ ব্যবহার করুন।'
+                      : 'Sign in with any personal Gmail or Google Workspace address as a Patient, Doctor, or Admin, or use the Google Account Chooser popup.'}
+                  </p>
+                </div>
+
+                <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {isBn ? 'সাইন-ইন রোল নির্বাচন করুন' : 'Select Registration Role for Sign-In'}
+                    {isBn ? '১. আপনার রোল নির্বাচন করুন' : '1. Select Your Role for Sign-In'}
                   </label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['patient', 'doctor', 'admin'] as UserRole[]).map((r) => (
                       <button
                         key={r}
                         type="button"
-                        onClick={() => {
-                          setSelectedRole(r);
-                          if (r === 'admin') {
-                            setSignInEmail('rsacanva@gmail.com');
-                            setSignInName('SmartCare Administrator');
-                          } else if (r === 'doctor') {
-                            setSignInEmail(
-                              selectedCountry === 'Bangladesh'
-                                ? 'dr.mahmudul@smartcare-bd.example'
-                                : 'dr.sarah@smartcare.example'
-                            );
-                            setSignInName(
-                              selectedCountry === 'Bangladesh'
-                                ? 'Prof. Dr. Mahmudul Hasan'
-                                : 'Dr. Sarah Jenkins'
-                            );
-                          } else {
-                            setSignInEmail(currentUser.email);
-                            setSignInName(
-                              currentUser.displayName.replace(/\s*\(Fictional Demo\)/i, '')
-                            );
-                          }
-                        }}
-                        className={`px-3 py-2 text-xs font-medium rounded-lg border capitalize transition-colors ${
+                        onClick={() => setSelectedRole(r)}
+                        className={`px-3 py-2 text-xs font-semibold rounded-lg border capitalize transition-colors ${
                           selectedRole === r
                             ? 'bg-[#1769AA] text-white border-[#1769AA]'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -436,71 +516,151 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      {isBn ? 'আপনার গুগল ইমেইল (ঐচ্ছিক)' : 'Google Account Email'}
+                    <label
+                      htmlFor="direct-gmail-input"
+                      className="block text-[11px] font-semibold text-slate-700 mb-1"
+                    >
+                      {isBn ? '২. আপনার Gmail / Google ইমেইল *' : '2. Your Gmail / Google Email *'}
                     </label>
                     <input
+                      id="direct-gmail-input"
+                      ref={gmailInputRef}
                       type="email"
                       value={signInEmail}
                       onChange={(e) => setSignInEmail(e.target.value)}
-                      placeholder="you@gmail.com"
+                      placeholder="yourname@gmail.com"
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]/30"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      {isBn ? 'আপনার নাম' : 'Display Name'}
+                    <label
+                      htmlFor="direct-name-input"
+                      className="block text-[11px] font-semibold text-slate-700 mb-1"
+                    >
+                      {isBn ? '৩. আপনার নাম (ঐচ্ছিক)' : '3. Your Full Name (Optional)'}
                     </label>
                     <input
+                      id="direct-name-input"
                       type="text"
                       value={signInName}
                       onChange={(e) => setSignInName(e.target.value)}
-                      placeholder="Full Name"
+                      placeholder={
+                        isBn ? 'যেমন: মো. তানভীর আহমেদ' : 'e.g. Tanvir Ahmed (auto-filled if blank)'
+                      }
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1769AA]/30"
                     />
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setErrorMsg(null);
-                    setFallbackDomainNotice(null);
-                    try {
-                      const res = await onGoogleSignIn(selectedRole, {
-                        email: signInEmail,
-                        displayName: signInName,
-                      });
-                      if (res && res.mode === 'domain_fallback') {
-                        setStatusMsg(
-                          isBn
-                            ? `সফলভাবে ${selectedRole.toUpperCase()} হিসেবে সাইন ইন সম্পন্ন হয়েছে (${signInEmail || 'Google Account'})।`
-                            : `Signed in successfully as ${selectedRole.toUpperCase()} (${signInEmail || 'Google Account'}).`
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 px-4 bg-[#1769AA] hover:bg-[#12558a] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Mail className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isBn
+                        ? `Gmail দিয়ে সরাসরি লগইন করুন (${selectedRole})`
+                        : `Sign In with Gmail Account (${selectedRole})`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setErrorMsg(null);
+                      setStatusMsg(null);
+                      setFallbackDomainNotice(null);
+                      try {
+                        const res = await onGoogleSignIn(selectedRole, {
+                          email: signInEmail,
+                          displayName: signInName,
+                        });
+                        if (res && res.mode === 'requires_direct_gmail') {
+                          gmailInputRef.current?.focus();
+                          setFallbackDomainNotice(
+                            isBn
+                              ? `এই ডোমেইনে (${res.domain}) সরাসরি যেকোনো Gmail দিয়ে লগইন করতে উপরের বক্সে আপনার ইমেইল (যেমন: yourname@gmail.com) লিখে "Gmail দিয়ে সরাসরি লগইন করুন" বাটনে ক্লিক করুন।`
+                              : `To sign in with any Gmail account on "${res.domain}", enter your Gmail address in the box above (e.g. yourname@gmail.com) and click "Sign In with Gmail Account".`
+                          );
+                        } else if (res && res.mode === 'domain_fallback') {
+                          setStatusMsg(
+                            isBn
+                              ? `সফলভাবে আপনার জিমেইল (${res.email || signInEmail}) দিয়ে ${selectedRole.toUpperCase()} হিসেবে সাইন ইন সম্পন্ন হয়েছে!`
+                              : `Signed in successfully as ${selectedRole.toUpperCase()} (${res.email || signInEmail})!`
+                          );
+                          onClose();
+                        } else {
+                          setStatusMsg(
+                            isBn
+                              ? 'গুগল পপআপের মাধ্যমে সফলভাবে সাইন ইন সম্পন্ন হয়েছে!'
+                              : 'Signed in with Google Account Chooser successfully!'
+                          );
+                          onClose();
+                        }
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? err.message
+                            : 'Google Sign-In popup was closed or blocked.'
                         );
-                        setFallbackDomainNotice(
-                          isBn
-                            ? `আপনার ডিপ্লয় করা ডোমেইন (${res.domain}) এখনো Firebase Console-এর Authorized Domains তালিকায় যুক্ত না থাকায় স্বয়ংক্রিয়ভাবে সরাসরি ${selectedRole.toUpperCase()} পোর্টাল সেশন চালু করা হয়েছে। গুগল পপআপ চালু করতে চাইলে Firebase Console → Authentication → Settings → Authorized domains-এ "${res.domain}" যুক্ত করুন।`
-                            : `Because "${res.domain}" is not yet listed in Firebase Console → Authentication → Settings → Authorized domains, SmartCare AI automatically signed you into an active ${selectedRole.toUpperCase()} session.`
-                        );
-                      } else {
-                        setStatusMsg('Signed in with Google successfully.');
                       }
-                    } catch (err) {
-                      setErrorMsg(
-                        err instanceof Error
-                          ? err.message
-                          : 'Google Sign-In popup was closed or blocked.'
-                      );
-                    }
-                  }}
-                  className="w-full py-2.5 px-4 bg-[#1769AA] hover:bg-[#12558a] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>Continue with Google ({selectedRole})</span>
-                </button>
-              </div>
+                    }}
+                    className="py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs sm:text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Lock className="w-4 h-4 text-[#1769AA] shrink-0" />
+                    <span>
+                      {isBn
+                        ? `Google Popup (${selectedRole})`
+                        : `Google Popup Chooser (${selectedRole})`}
+                    </span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Quick Demo Account Switcher (Alongside Real Gmail Login) */}
+              {onDemoSignIn && (
+                <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-amber-950">
+                      {isBn
+                        ? 'পাশাপাশি কুইক ডেমো লগইন (১-ক্লিক টেস্ট অ্যাকাউন্ট)'
+                        : 'Quick Demo Login (One-Click Sample Accounts for Testing)'}
+                    </h4>
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                      {selectedCountry}
+                    </span>
+                  </div>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    {isBn
+                      ? 'আপনার আসল Gmail লগইনের পাশাপাশি অ্যাপের স্যাম্পল ডেটা দ্রুত টেস্ট করতে নিচের যেকোনো ডেমো রোলে ক্লিক করুন:'
+                      : 'Alongside real Gmail login above, you can also test sample clinical data in one click using a clearly labeled demo role:'}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    {(['patient', 'doctor', 'admin'] as UserRole[]).map((demoRole) => (
+                      <button
+                        key={demoRole}
+                        type="button"
+                        onClick={async () => {
+                          setErrorMsg(null);
+                          setFallbackDomainNotice(null);
+                          await onDemoSignIn(demoRole);
+                          setStatusMsg(
+                            isBn
+                              ? `ডেমো ${demoRole.toUpperCase()} অ্যাকাউন্ট (${selectedCountry}) চালু করা হয়েছে।`
+                              : `Switched to sample Demo ${demoRole.toUpperCase()} account (${selectedCountry}).`
+                          );
+                        }}
+                        className="px-3 py-2 text-xs font-semibold bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-lg capitalize transition-colors"
+                      >
+                        {isBn ? `ডেমো ${demoRole}` : `Demo ${demoRole}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="p-4 bg-white border border-slate-200 rounded-xl">
                 <h4 className="text-xs font-semibold text-slate-900 mb-2">

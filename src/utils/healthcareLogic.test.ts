@@ -358,4 +358,38 @@ test('getCountryScopedClinicalData eliminates cross-country mixing of patients, 
       (a) => a.country === 'Canada' && a.currency === 'CAD'
     )
   );
+
+  // Verify that when any user signs in with their own real Gmail account (isAuthenticated: true, isDemo: false),
+  // getCountryScopedClinicalData resolves their real Gmail account and a non-demo PatientProfile
+  const customGmailScoped = getCountryScopedClinicalData({
+    selectedCountry: 'Bangladesh',
+    isAuthenticated: true,
+    currentUser: {
+      uid: 'gmail-tanvir-ahmed-gmail-com',
+      email: 'tanvir.ahmed@gmail.com',
+      displayName: 'Tanvir Ahmed',
+      role: 'patient',
+      phone: '+880 1711-223344',
+      consentAccepted: true,
+      country: 'Bangladesh',
+      division: 'Dhaka',
+      district: 'Dhaka',
+      area: 'Dhanmondi',
+      isDemo: false,
+      createdAt: '2026-04-01T00:00:00.000Z',
+      updatedAt: '2026-04-01T00:00:00.000Z',
+    },
+    patients: DEMO_PATIENTS,
+    appointments: DEMO_APPOINTMENTS,
+    reports: DEMO_REPORTS,
+    reminders: DEMO_REMINDERS,
+    notifications: DEMO_NOTIFICATIONS,
+    demoUsers: DEMO_USERS,
+  });
+
+  assert.equal(customGmailScoped.scopedUser.email, 'tanvir.ahmed@gmail.com');
+  assert.equal(customGmailScoped.scopedUser.displayName, 'Tanvir Ahmed');
+  assert.equal(customGmailScoped.scopedUser.isDemo, false);
+  assert.equal(customGmailScoped.scopedPatientProfile.fullName, 'Tanvir Ahmed');
+  assert.equal(customGmailScoped.scopedPatientProfile.isDemo, false);
 });
